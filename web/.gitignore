@@ -1,0 +1,15 @@
+node_modules/
+.next/
+out/
+.env
+.env.local
+next-env.d.ts
+*.tsbuildinfo
+
+# generated Prisma client
+src/lib/generated/
+
+# Capacitor native projects
+ios/
+android/
+.mobile-build-stash/

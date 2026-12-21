@@ -1,15 +1,25 @@
 {
   "name": "bonsai-assistant",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
-  "description": "Root launcher for the Bonsai Assistant — delegates to the Next.js dashboard, which starts the Python FastAPI server and web UI together.",
+  "description": "Root launcher for Bonsai. `yarn dev` starts the Next.js app in web/, which talks to Supabase. The pre-pivot Tkinter/FastAPI/dashboard stack is still runnable via the dev:legacy scripts.",
   "scripts": {
-    "dev": "npm --prefix dashboard run dev",
-    "dev:no-open": "npm --prefix dashboard run dev:no-open",
-    "dev:api": "npm --prefix dashboard run dev:api",
-    "dev:web": "npm --prefix dashboard run dev:web",
-    "build": "npm --prefix dashboard run build",
-    "start": "npm --prefix dashboard run start",
-    "install:all": "npm --prefix dashboard install"
+    "dev": "npm --prefix web run dev",
+    "dev:no-open": "npm --prefix web run dev:no-open",
+    "build": "npm --prefix web run build",
+    "start": "npm --prefix web start",
+    "test": "npm --prefix web test",
+    "lint": "npm --prefix web run lint",
+
+    "build:mobile": "npm --prefix web run build:mobile",
+    "cap:sync": "npm --prefix web run cap:sync",
+    "cap:ios": "npm --prefix web run cap:ios",
+    "audit:static": "npm --prefix web run audit:static",
+
+    "install:all": "npm --prefix web install",
+
+    "dev:legacy": "npm --prefix dashboard run dev",
+    "dev:legacy:api": "npm --prefix dashboard run dev:api",
+    "dev:legacy:web": "npm --prefix dashboard run dev:web"
   }
 }

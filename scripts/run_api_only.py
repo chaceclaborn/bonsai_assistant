@@ -4,6 +4,14 @@ Useful for running headless on a Pi (or for smoke-testing on Windows).
 Initializes mock hardware so the server has live data to expose.
 """
 
+import sys
+from pathlib import Path
+
+# Python puts THIS file's directory (scripts/) on sys.path, not the working
+# directory -- so the packages at the repo root are invisible without this.
+# main.py doesn't need it because it already lives at the root.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from config.app_config import ConfigManager
 from core.automation_controller import AutomationController
 from core.data_manager import DataManager

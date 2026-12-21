@@ -134,22 +134,28 @@ cp .env.local.example .env.local      # edit if Pi isn't on localhost
 
 ### Daily use
 
-**Recommended — one command (matches Travel Manager / AI-App pattern):**
+**One command, from the repo root:**
 ```bash
-cd dashboard
-npm run dev          # spawns Python API + Next.js concurrently and auto-opens browser
+yarn dev             # starts web/ (Next.js) and opens the browser
 ```
 
-The script (`dashboard/scripts/dev.mjs`) uses `concurrently` to run the FastAPI server (via `.venv/Scripts/python.exe ../scripts/run_api_only.py`) alongside `next dev`, watches stdout for the "Local: http://localhost:..." line, then opens the dashboard via the `open` package.
+That's the whole stack now. There is no local API process to run alongside it — Supabase is the backend, so `concurrently` is gone. `web/scripts/dev.mjs` preflights `.env.local` first and tells you plainly which features will fail if a key is missing, rather than letting a missing `DATABASE_URL` surface as a 500 at request time.
 
 **Subcommands:**
-- `npm run dev:no-open` — same as `dev` but skips the browser open
-- `npm run dev:api` — Python API only
-- `npm run dev:web` — Next.js only (assumes API is already running)
+- `yarn dev:no-open` — same, without opening a browser
+- `yarn build` / `yarn start` — production build and serve
+- `yarn test` — vitest
+- `yarn build:mobile` / `yarn cap:ios` — static export and Xcode for Capacitor
+- `yarn audit:static` — CI check that nothing server-only leaked into the mobile bundle
 
-**Or run the full Tkinter app (which auto-starts the API in a background thread):**
+**Required in `web/.env.local`** (copy from `web/.env.example`):
+`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` to boot;
+`DATABASE_URL` / `DIRECT_URL` to read any data; `ANTHROPIC_API_KEY` for chat and diagnosis.
+
+**The pre-pivot stack** (Tkinter + FastAPI + `dashboard/`) still runs, for reference until the port is fully trusted:
 ```bash
-python main.py
+yarn dev:legacy      # dashboard/ + the Python API
+python main.py       # full Tkinter app, auto-starts the API in a thread
 ```
 
 ### View on your phone

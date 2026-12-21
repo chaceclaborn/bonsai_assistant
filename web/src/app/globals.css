@@ -1,0 +1,161 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* Same token architecture as travel-manager (shadcn-style, @theme inline
+   mapping CSS vars to Tailwind colour utilities). The palette differs because
+   it is the one product-specific part: warm stone neutrals and a moss primary
+   instead of slate + amber. Everything structural — token names, radius
+   scale, shadow scale, glass/grid utilities, safe-area vars — is identical,
+   so components port between the two apps unchanged. */
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-warning: var(--warning);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+:root {
+  --radius: 0.625rem;
+
+  /* warm stone, not cool slate — reads closer to soil and unglazed pot */
+  --background: #F7F7F3;
+  --foreground: #1B1A15;
+  --card: #FFFFFF;
+  --card-foreground: #1B1A15;
+  --popover: #FFFFFF;
+  --popover-foreground: #1B1A15;
+
+  --primary: #3A7D44;
+  --primary-foreground: #FFFFFF;
+  --secondary: #EFEFE8;
+  --secondary-foreground: #1B1A15;
+  --muted: #EFEFE8;
+  --muted-foreground: #6B6A5E;
+  --accent: #EAF0E6;
+  --accent-foreground: #234A1F;
+
+  --destructive: #C0392B;
+  --warning: #B8791F;
+  --border: #E3E2D9;
+  --input: #E3E2D9;
+  --ring: #3A7D44;
+
+  /* moisture, temperature, humidity, light, weight */
+  --chart-1: #3A7D44;
+  --chart-2: #C2703D;
+  --chart-3: #5B8FB9;
+  --chart-4: #C9A227;
+  --chart-5: #8A6BA8;
+}
+
+@theme {
+  /* Layered soft elevation rather than a single blur. Shadow colour is warm
+     to match the stone background — a neutral-grey shadow looks dirty on it. */
+  --shadow-card: 0 1px 2px rgba(40, 38, 28, 0.04), 0 2px 8px -2px rgba(40, 38, 28, 0.06);
+  --shadow-card-hover: 0 2px 4px rgba(40, 38, 28, 0.05), 0 12px 32px -8px rgba(40, 38, 28, 0.14);
+  --shadow-glow: 0 0 20px rgba(58, 125, 68, 0.28);
+}
+
+@utility glass {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(12px) saturate(1.4);
+  -webkit-backdrop-filter: blur(12px) saturate(1.4);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+}
+
+@utility text-gradient-brand {
+  background-image: linear-gradient(115deg, #2F6B3A 20%, #4F9A57 50%, #2A5C33 80%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@utility bg-grid-faint {
+  background-image:
+    linear-gradient(rgba(120, 118, 100, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(120, 118, 100, 0.07) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    scroll-behavior: smooth;
+    overflow-x: hidden;
+    /* Light-only palette, same as travel-manager: opt out of Chrome's Auto
+       Dark Mode so it doesn't force-darken and wreck the contrast. */
+    color-scheme: only light;
+  }
+  body {
+    @apply text-foreground antialiased;
+    background: var(--background);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+}
+
+/* iOS safe area — requires viewport-fit=cover, set in layout.tsx. */
+:root {
+  --safe-area-top: env(safe-area-inset-top, 0px);
+  --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-area-left: env(safe-area-inset-left, 0px);
+  --safe-area-right: env(safe-area-inset-right, 0px);
+}
+
+.safe-area-top { padding-top: var(--safe-area-top); }
+.safe-area-bottom { padding-bottom: var(--safe-area-bottom); }
+.safe-area-left { padding-left: var(--safe-area-left); }
+.safe-area-right { padding-right: var(--safe-area-right); }
+
+/* A reading that is not live must never look like one. Desaturating is the
+   visual half of the honesty rule enforced in the database. */
+.reading-stale {
+  filter: grayscale(0.8);
+  opacity: 0.6;
+}
+
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* Staggered list reveal. One orchestrated load beats scattered micro-motion. */
+.rise-in {
+  animation: rise-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rise-in { animation: none; }
+  html { scroll-behavior: auto; }
+}

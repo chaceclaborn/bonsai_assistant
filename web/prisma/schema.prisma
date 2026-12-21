@@ -1,0 +1,197 @@
+// Mirrors the Supabase schema. Regenerate with `npm run db:pull`.
+//
+// NOTE: `public.readings` is deliberately NOT modelled here. It is a
+// RANGE-partitioned table, and a partitioned table's primary key must contain
+// the partition key -- so it has no usable unique identifier and Prisma cannot
+// represent it. All reads of raw readings go through prisma.$queryRaw in
+// src/lib/readings.ts. Writes never happen from the app at all: only the
+// ingest Edge Function (service role) can insert, because no client-role
+// INSERT policy exists.
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/lib/generated/prisma"
+}
+
+// Prisma 7: connection URLs live in prisma.config.ts, not here. The runtime
+// connection comes from the PrismaPg adapter in src/lib/db.ts.
+datasource db {
+  provider = "postgresql"
+}
+
+/// One row per auth user, created automatically by an on_auth_user_created
+/// trigger. `role` is NOT self-assignable: the table-level UPDATE grant is
+/// revoked and only display_name/avatar_url are re-granted to authenticated.
+model Profile {
+  id          String   @id @db.Uuid
+  email       String?
+  displayName String?  @map("display_name")
+  avatarUrl   String?  @map("avatar_url")
+  role        String   @default("user")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("profiles")
+}
+
+model Plant {
+  id         String   @id @default(uuid()) @db.Uuid
+  ownerId    String   @map("owner_id") @db.Uuid
+  name       String
+  species    String?
+  substrate  String?
+  photoUrl   String?  @map("photo_url")
+  triggerPct Float    @default(30) @map("trigger_pct") @db.Real
+  refillPct  Float    @default(45) @map("refill_pct") @db.Real
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  devices        Device[]
+  wateringEvents WateringEvent[]
+  journal        JournalEntry[]
+  photos         Photo[]
+  diagnoses      Diagnosis[]
+  alerts         Alert[]
+  desiredState   DesiredState?
+  hourly         ReadingHourly[]
+
+  @@index([ownerId])
+  @@map("plants")
+}
+
+model Device {
+  id              String    @id @default(uuid()) @db.Uuid
+  ownerId         String    @map("owner_id") @db.Uuid
+  plantId         String?   @map("plant_id") @db.Uuid
+  name            String?
+  /// sha256 of the plaintext token. The plaintext is shown once at
+  /// provisioning and never stored. Never select this into a client response.
+  tokenHash       String    @map("token_hash")
+  lastSeq         BigInt    @default(0) @map("last_seq")
+  firmwareVersion String?   @map("firmware_version")
+  lastSeenAt      DateTime? @map("last_seen_at") @db.Timestamptz(6)
+  revokedAt       DateTime? @map("revoked_at") @db.Timestamptz(6)
+  calibrationDry  Int?      @map("calibration_dry")
+  calibrationWet  Int?      @map("calibration_wet")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  plant Plant? @relation(fields: [plantId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId])
+  @@index([plantId])
+  @@map("devices")
+}
+
+model ReadingHourly {
+  plantId     String   @map("plant_id") @db.Uuid
+  hour        DateTime @db.Timestamptz(6)
+  moistureAvg Float?   @map("moisture_avg") @db.Real
+  moistureMin Float?   @map("moisture_min") @db.Real
+  moistureMax Float?   @map("moisture_max") @db.Real
+  tempAvg     Float?   @map("temp_avg") @db.Real
+  humidityAvg Float?   @map("humidity_avg") @db.Real
+  luxAvg      Float?   @map("lux_avg") @db.Real
+  weightAvg   Float?   @map("weight_avg") @db.Real
+  n           Int
+
+  plant Plant @relation(fields: [plantId], references: [id], onDelete: Cascade)
+
+  @@id([plantId, hour])
+  @@map("readings_hourly")
+}
+
+model WateringEvent {
+  id              String   @id @default(uuid()) @db.Uuid
+  plantId         String   @map("plant_id") @db.Uuid
+  deviceId        String?  @map("device_id") @db.Uuid
+  ts              DateTime @default(now()) @db.Timestamptz(6)
+  triggerType     String   @map("trigger_type")
+  triggerMoisture Float?   @map("trigger_moisture") @db.Real
+  durationSeconds Float    @map("duration_seconds") @db.Real
+  volumeMl        Float?   @map("volume_ml") @db.Real
+  verified        Boolean?
+  source          String
+  notes           String?
+
+  plant Plant @relation(fields: [plantId], references: [id], onDelete: Cascade)
+
+  @@index([plantId, ts])
+  @@map("watering_events")
+}
+
+model DesiredState {
+  plantId         String   @id @map("plant_id") @db.Uuid
+  wateringEnabled Boolean  @default(false) @map("watering_enabled")
+  triggerPct      Float?   @map("trigger_pct") @db.Real
+  refillPct       Float?   @map("refill_pct") @db.Real
+  windowStartHour Int?     @map("window_start_hour") @db.SmallInt
+  windowEndHour   Int?     @map("window_end_hour") @db.SmallInt
+  maxRunSeconds   Int      @default(300) @map("max_run_seconds")
+  cooldownHours   Int      @default(24) @map("cooldown_hours")
+  updatedAt       DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  plant Plant @relation(fields: [plantId], references: [id], onDelete: Cascade)
+
+  @@map("desired_state")
+}
+
+model JournalEntry {
+  id        String   @id @default(uuid()) @db.Uuid
+  plantId   String   @map("plant_id") @db.Uuid
+  ts        DateTime @default(now()) @db.Timestamptz(6)
+  entryType String   @default("note") @map("entry_type")
+  title     String?
+  content   String?
+  tags      String[]
+
+  plant Plant @relation(fields: [plantId], references: [id], onDelete: Cascade)
+
+  @@index([plantId, ts])
+  @@map("plant_journal")
+}
+
+model Photo {
+  id          String   @id @default(uuid()) @db.Uuid
+  plantId     String   @map("plant_id") @db.Uuid
+  storagePath String   @map("storage_path")
+  takenAt     DateTime @default(now()) @map("taken_at") @db.Timestamptz(6)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  plant     Plant       @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  diagnoses Diagnosis[]
+
+  @@index([plantId, takenAt])
+  @@map("photos")
+}
+
+model Diagnosis {
+  id         String   @id @default(uuid()) @db.Uuid
+  plantId    String   @map("plant_id") @db.Uuid
+  photoId    String?  @map("photo_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  model      String
+  summary    String?
+  findings   Json?
+  confidence Float?   @db.Real
+
+  plant Plant  @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  photo Photo? @relation(fields: [photoId], references: [id], onDelete: SetNull)
+
+  @@index([plantId, createdAt])
+  @@map("diagnoses")
+}
+
+model Alert {
+  id             String    @id @default(uuid()) @db.Uuid
+  plantId        String    @map("plant_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  severity       String
+  kind           String
+  message        String
+  acknowledgedAt DateTime? @map("acknowledged_at") @db.Timestamptz(6)
+
+  plant Plant @relation(fields: [plantId], references: [id], onDelete: Cascade)
+
+  @@index([plantId, createdAt])
+  @@map("alerts")
+}
