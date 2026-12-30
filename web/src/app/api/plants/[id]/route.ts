@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { getUser, notFound, unauthorized } from "@/lib/auth";
 import { getLatestReading } from "@/lib/readings";
+import { badPercent, isUuid, percent } from "@/lib/validate";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,6 +28,7 @@ export async function GET(req: Request, { params }: Ctx) {
   const user = await getUser(req);
   if (!user) return unauthorized();
   const { id } = await params;
+  if (!isUuid(id)) return notFound();
 
   const plant = await ownedPlant(user.id, id);
   if (!plant) return notFound();
@@ -38,6 +40,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
   const user = await getUser(req);
   if (!user) return unauthorized();
   const { id } = await params;
+  if (!isUuid(id)) return notFound();
 
   const existing = await prisma.plant.findFirst({ where: { id, ownerId: user.id }, select: { id: true, triggerPct: true, refillPct: true } });
   if (!existing) return notFound();
@@ -53,11 +56,15 @@ export async function PATCH(req: Request, { params }: Ctx) {
   if (typeof body?.name === "string" && body.name.trim()) data.name = body.name.trim().slice(0, 120);
   if (typeof body?.species === "string") data.species = body.species.slice(0, 120) || null;
   if (typeof body?.substrate === "string") data.substrate = body.substrate.slice(0, 120) || null;
-  if (Number.isFinite(Number(body?.triggerPct))) data.triggerPct = Number(body.triggerPct);
-  if (Number.isFinite(Number(body?.refillPct))) data.refillPct = Number(body.refillPct);
 
-  const trigger = (data.triggerPct as number) ?? existing.triggerPct;
-  const refill = (data.refillPct as number) ?? existing.refillPct;
+  const newTrigger = percent(body?.triggerPct);
+  const newRefill = percent(body?.refillPct);
+  if (newTrigger === null || newRefill === null) return badPercent();
+  if (newTrigger !== undefined) data.triggerPct = newTrigger;
+  if (newRefill !== undefined) data.refillPct = newRefill;
+
+  const trigger = newTrigger ?? existing.triggerPct;
+  const refill = newRefill ?? existing.refillPct;
   if (refill <= trigger) {
     return Response.json(
       { error: "refill_must_exceed_trigger", detail: "The stop-watering level must be above the start level." },
@@ -78,6 +85,7 @@ export async function DELETE(req: Request, { params }: Ctx) {
   const user = await getUser(req);
   if (!user) return unauthorized();
   const { id } = await params;
+  if (!isUuid(id)) return notFound();
 
   // deleteMany scoped by owner: a non-owner gets count 0, never a deletion.
   const { count } = await prisma.plant.deleteMany({ where: { id, ownerId: user.id } });

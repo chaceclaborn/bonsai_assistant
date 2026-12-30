@@ -16,7 +16,18 @@ const nextConfig: NextConfig = {
         // /plants/ must resolve to /plants/index.html inside the webview
         trailingSlash: true,
       }
-    : {}),
+    : {
+        headers: async () => [
+          {
+            source: "/:path*",
+            headers: [
+              { key: "X-Content-Type-Options", value: "nosniff" },
+              { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+              { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+            ],
+          },
+        ],
+      }),
   // typedRoutes validates every href against the routes that exist in THIS
   // build. The mobile build deliberately stashes dynamic routes out of the
   // tree, so links to them are unresolvable at build time even though they

@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { getUser, notFound, unauthorized } from "@/lib/auth";
 import { detectAnomalies, forecastNextWatering } from "@/lib/predict";
+import { isUuid } from "@/lib/validate";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,6 +11,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const user = await getUser(req);
   if (!user) return unauthorized();
   const { id } = await params;
+  if (!isUuid(id)) return notFound();
 
   const owned = await prisma.plant.findFirst({ where: { id, ownerId: user.id }, select: { id: true } });
   if (!owned) return notFound();

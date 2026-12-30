@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { getUser, notFound, unauthorized } from "@/lib/auth";
 import { MODEL, anthropic, plantContext, recordTokens, reserveCall, systemPrompt } from "@/lib/ai/claude";
+import { isUuid } from "@/lib/validate";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,13 +42,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const user = await getUser(req);
   if (!user) return unauthorized();
   const { id } = await params;
+  if (!isUuid(id)) return notFound();
 
   const plant = await prisma.plant.findFirst({ where: { id, ownerId: user.id }, select: { id: true } });
   if (!plant) return notFound();
-
-  if (!(await reserveCall(user.id, "diagnose"))) {
-    return Response.json({ error: "daily_limit_reached", detail: "You've hit today's diagnosis limit." }, { status: 429 });
-  }
 
   let body: any;
   try {
@@ -68,6 +66,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   // ~7MB of base64 ≈ 5MB binary; the API caps images well below this.
   if (image.length > 7_000_000) {
     return Response.json({ error: "image_too_large", detail: "Resize to about 1024px on the long edge." }, { status: 413 });
+  }
+
+  // The photo has to be this plant's own, or a diagnosis could point at someone else's.
+  const photoId: unknown = body?.photoId ?? null;
+  if (photoId !== null) {
+    const photo =
+      isUuid(photoId) && (await prisma.photo.findFirst({ where: { id: photoId, plantId: id }, select: { id: true } }));
+    if (!photo) return Response.json({ error: "photo_not_found" }, { status: 404 });
+  }
+
+  if (!(await reserveCall(user.id, "diagnose"))) {
+    return Response.json({ error: "daily_limit_reached", detail: "You've hit today's diagnosis limit." }, { status: 429 });
   }
 
   const context = await plantContext(id);
@@ -116,7 +126,7 @@ Be honest about uncertainty: if the photo is too dark, blurry, or tightly croppe
   const saved = await prisma.diagnosis.create({
     data: {
       plantId: id,
-      photoId: typeof body?.photoId === "string" ? body.photoId : null,
+      photoId: photoId as string | null,
       model: MODEL,
       summary: parsed.summary ?? null,
       findings: parsed,

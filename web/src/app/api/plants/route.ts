@@ -1,9 +1,12 @@
 import { prisma } from "@/lib/db";
 import { getUser, unauthorized } from "@/lib/auth";
 import { getLatestReading, getLatestReadingsForOwner } from "@/lib/readings";
+import { badPercent, percent } from "@/lib/validate";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const MAX_PLANTS = 100;
 
 /**
  * The database can't tell users apart: every request arrives as the app's own
@@ -53,14 +56,21 @@ export async function POST(req: Request) {
   const name = typeof body?.name === "string" ? body.name.trim() : "";
   if (!name) return Response.json({ error: "name_required" }, { status: 400 });
 
-  const trigger = Number.isFinite(Number(body?.triggerPct)) ? Number(body.triggerPct) : 30;
-  const refill = Number.isFinite(Number(body?.refillPct)) ? Number(body.refillPct) : 45;
+  const newTrigger = percent(body?.triggerPct);
+  const newRefill = percent(body?.refillPct);
+  if (newTrigger === null || newRefill === null) return badPercent();
+  const trigger = newTrigger ?? 30;
+  const refill = newRefill ?? 45;
   // Mirrors the DB CHECK constraint so the user gets a useful message instead of a 500.
   if (refill <= trigger) {
     return Response.json(
       { error: "refill_must_exceed_trigger", detail: "The stop-watering level must be above the start level." },
       { status: 400 },
     );
+  }
+
+  if ((await prisma.plant.count({ where: { ownerId: user.id } })) >= MAX_PLANTS) {
+    return Response.json({ error: "too_many_plants", detail: `You can have up to ${MAX_PLANTS} plants.` }, { status: 409 });
   }
 
   const plant = await prisma.plant.create({

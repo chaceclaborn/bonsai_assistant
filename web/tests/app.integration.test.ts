@@ -25,6 +25,9 @@ describe.skipIf(!url)("Bonsai server", () => {
   let plant: typeof import("@/app/api/plants/[id]/route");
   let readings: typeof import("@/app/api/plants/[id]/readings/route");
   let devices: typeof import("@/app/api/devices/route");
+  let device: typeof import("@/app/api/devices/[id]/route");
+  let diagnose: typeof import("@/app/api/plants/[id]/diagnose/route");
+  let chat: typeof import("@/app/api/chat/route");
   let ingest: typeof import("@/app/api/ingest/route");
   let me: typeof import("@/app/api/me/route");
   let claude: typeof import("@/lib/ai/claude");
@@ -66,6 +69,9 @@ describe.skipIf(!url)("Bonsai server", () => {
     plant = await import("@/app/api/plants/[id]/route");
     readings = await import("@/app/api/plants/[id]/readings/route");
     devices = await import("@/app/api/devices/route");
+    device = await import("@/app/api/devices/[id]/route");
+    diagnose = await import("@/app/api/plants/[id]/diagnose/route");
+    chat = await import("@/app/api/chat/route");
     ingest = await import("@/app/api/ingest/route");
     me = await import("@/app/api/me/route");
     claude = await import("@/lib/ai/claude");
@@ -227,8 +233,39 @@ describe.skipIf(!url)("Bonsai server", () => {
     });
 
     it("stops a revoked device", async () => {
-      await db.prisma.device.updateMany({ where: { plantId }, data: { revokedAt: new Date() } });
+      const { id } = (await db.prisma.device.findFirst({ where: { plantId } }))!;
+      for (const method of ["POST", "DELETE"] as const) {
+        expect((await device[method](request("/x", bob.token, undefined, method), params(id))).status).toBe(404);
+      }
+      expect((await post({ readings: [] })).status).toBe(200);
+
+      const rotated = await device.POST(request("/x", alice.token, undefined, "POST"), params(id));
       expect((await post({ readings: [] })).status).toBe(401);
+      deviceToken = (await rotated.json()).token;
+      expect((await post({ readings: [] })).status).toBe(200);
+
+      expect((await device.DELETE(request("/x", alice.token, undefined, "DELETE"), params(id))).status).toBe(200);
+      expect((await post({ readings: [] })).status).toBe(401);
+      expect((await device.POST(request("/x", alice.token, undefined, "POST"), params(id))).status).toBe(404);
+    });
+
+    it("refuses malformed ids and levels outside 0 to 100", async () => {
+      expect((await plant.GET(request("/x", alice.token), params("nope"))).status).toBe(404);
+      expect((await devices.POST(request("/x", alice.token, { plantId: "nope" }))).status).toBe(404);
+      expect((await plants.POST(request("/x", alice.token, { name: "P", refillPct: 101 }))).status).toBe(400);
+      expect((await plant.PATCH(request("/x", alice.token, { triggerPct: -1 }, "PATCH"), params(plantId))).status).toBe(400);
+    });
+
+    it("refuses another plant's photo and long messages before spending an AI call", async () => {
+      const theirs = await (await plants.POST(request("/x", bob.token, { name: "Elm" }))).json();
+      const photo = await db.prisma.photo.create({ data: { plantId: theirs.plant.id, storagePath: "x" } });
+      for (const photoId of [photo.id, "nope"]) {
+        const body = { imageBase64: "a".repeat(200), photoId };
+        expect((await diagnose.POST(request("/x", alice.token, body), params(plantId))).status).toBe(404);
+      }
+      expect((await chat.POST(request("/x", alice.token, { message: "a".repeat(8001) }))).status).toBe(413);
+      const owner = (await db.prisma.user.findUnique({ where: { email: alice.email } }))!;
+      expect(await db.prisma.llmUsage.count({ where: { userId: owner.id } })).toBe(0);
     });
   });
 
