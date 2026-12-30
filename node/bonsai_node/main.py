@@ -5,7 +5,7 @@ batches. Designed so that losing the network changes nothing about watering:
 the control loop never consults the cloud synchronously before acting.
 
 Configuration comes from the environment:
-  BONSAI_INGEST_URL     https://<ref>.supabase.co/functions/v1/ingest
+  BONSAI_INGEST_URL     https://<bonsai web app>/api/ingest
   BONSAI_DEVICE_TOKEN   the plaintext token shown once at provisioning
   BONSAI_SIMULATE       "1" to run with mock hardware (never uploads)
 """
@@ -46,7 +46,7 @@ def build_hardware(simulate: bool):
     """Real drivers on the Pi, mocks on a dev box.
 
     IMPORTANT: readings from mock hardware are never uploaded. The cloud
-    schema requires an explicit `source`, and the ingest function hardcodes
+    schema requires an explicit `source`, and the ingest route hardcodes
     'device' -- so the only way to keep simulated data out of the real record
     is to not send it. That is enforced here.
     """

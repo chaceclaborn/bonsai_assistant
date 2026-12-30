@@ -115,7 +115,7 @@ export async function getLatestReadingsForOwner(ownerId: string): Promise<Map<st
   );
 }
 
-/** Raw samples. Only sensible for short windows -- partitions keep 3 months. */
+/** Raw samples. Only sensible for short windows -- kept 3 months. */
 export async function getRecentReadings(plantId: string, hours = 24) {
   const capped = Math.min(Math.max(hours, 1), 72); // beyond 3 days, use hourly
   return prisma.$queryRaw<Row[]>`

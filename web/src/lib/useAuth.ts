@@ -1,74 +1,55 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import type { User } from "@supabase/supabase-js";
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { authClient, clearAccessToken } from "@/lib/auth-client";
+
+/** Sign-in buttons to show, e.g. "google,apple". Each also needs its server keys. */
+export const SOCIAL_PROVIDERS = (process.env.NEXT_PUBLIC_AUTH_PROVIDERS ?? "").split(",").map((p) => p.trim());
 
 export function useAuth() {
-  const supabase = createSupabaseBrowserClient();
-  const [user, setUser] = useState<User | null>(null);
-  // Derive the initial value rather than calling setLoading(false) in the
-  // effect body — React 19 lints the latter.
-  const [loading, setLoading] = useState(() => Boolean(supabase?.auth));
+  const { data, isPending } = authClient.useSession();
 
-  useEffect(() => {
-    if (!supabase?.auth) return;
-
-    (async () => {
-      const { data } = await supabase.auth.getUser();
-      setUser(data.user);
-      setLoading(false);
-    })();
-
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
-    });
-
-    return () => listener.subscription.unsubscribe();
-  }, [supabase]);
-
-  async function signInWithGoogle() {
-    if (!supabase?.auth) return;
-    await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: { redirectTo: window.location.origin + "/auth/callback" },
-    });
-  }
-
-  async function signInWithApple() {
-    if (!supabase?.auth) return;
-    await supabase.auth.signInWithOAuth({
-      provider: "apple",
-      options: { redirectTo: window.location.origin + "/auth/callback" },
-    });
-  }
+  const signInWith = (provider: "google" | "apple") =>
+    authClient.signIn.social({ provider, callbackURL: "/", errorCallbackURL: "/login" });
 
   /**
-   * Email + password. This is the reliable path inside the native shell: the
-   * OAuth buttons redirect through /auth/callback, a route handler that only
-   * exists on the web deploy and is stashed out of the static export bundled
-   * into the app. It is also the demo path to hand to App Review.
+   * Email + password. This is the reliable path inside the native shell, where
+   * the OAuth redirect can't return to the app. It is also the demo path to
+   * hand to App Review.
    */
   async function signInWithEmail(email: string, password: string): Promise<string | null> {
-    if (!supabase?.auth) return "Sign-in is unavailable right now. Please try again later.";
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) return error.message || "Invalid email or password.";
+    const { error } = await authClient.signIn.email({ email, password });
+    if (error) {
+      return error.code === "EMAIL_NOT_VERIFIED"
+        ? "Confirm your email first. We've sent you a new link."
+        : error.message || "Invalid email or password.";
+    }
     window.location.href = "/";
     return null;
   }
 
   async function signUpWithEmail(email: string, password: string): Promise<string | null> {
-    if (!supabase?.auth) return "Sign-up is unavailable right now. Please try again later.";
-    const { error } = await supabase.auth.signUp({ email, password });
-    if (error) return error.message || "Could not create the account.";
-    return null;
+    const { error } = await authClient.signUp.email({
+      email,
+      password,
+      name: email.split("@")[0],
+      callbackURL: "/",
+    });
+    return error ? error.message || "Could not create the account." : null;
   }
 
   async function signOut() {
-    if (!supabase?.auth) return;
-    await supabase.auth.signOut();
+    await authClient.signOut();
+    clearAccessToken();
     window.location.href = "/login";
   }
 
-  return { user, loading, signInWithGoogle, signInWithApple, signInWithEmail, signUpWithEmail, signOut };
+  return {
+    user: data?.user ?? null,
+    loading: isPending,
+    signInWithGoogle: () => signInWith("google"),
+    signInWithApple: () => signInWith("apple"),
+    signInWithEmail,
+    signUpWithEmail,
+    signOut,
+  };
 }

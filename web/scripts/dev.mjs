@@ -3,7 +3,7 @@
  * `yarn dev` entry point.
  *
  * The old stack needed `concurrently` to run a local FastAPI server alongside
- * Next. Supabase is the backend now, so there is only one process -- but the
+ * Next. The app is its own backend now, so there is only one process -- but the
  * preflight below matters more than it used to, because a missing DATABASE_URL
  * fails at request time inside a route handler rather than at startup, which
  * looks like a broken app rather than missing config.
@@ -48,7 +48,7 @@ const env = Object.fromEntries(
     }),
 );
 
-const missing = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"].filter((k) => !env[k]);
+const missing = ["BETTER_AUTH_SECRET", "BETTER_AUTH_URL"].filter((k) => !env[k]);
 if (missing.length) {
   console.error(red(`Missing required env: ${missing.join(", ")}`) + `\n  Set them in web/.env.local\n`);
   process.exit(1);
@@ -59,9 +59,8 @@ const warnings = [];
 
 if (unset(env.DATABASE_URL)) {
   warnings.push(
-    "DATABASE_URL is not set, so anything that reads your data will fail.\n" +
-      "    Sign-in still works (that goes straight to Supabase), but the plant list will error.\n" +
-      "    Get the password from Supabase → Project Settings → Database → Connection string.",
+    "DATABASE_URL is not set, so sign-in and anything that reads your data will fail.\n" +
+      "    Get it from Neon → claude-mini-projects-db → Connect, with the database set to bonsai.",
   );
 }
 if (!env.ANTHROPIC_API_KEY) {

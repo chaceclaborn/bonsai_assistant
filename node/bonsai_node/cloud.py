@@ -1,6 +1,6 @@
-"""Client for the /ingest Edge Function.
+"""Client for the web app's /api/ingest route.
 
-The device token is an opaque bearer credential. It is NOT a Supabase JWT and
+The device token is an opaque bearer credential. It is NOT a user session and
 must never be sent anywhere but this endpoint over TLS.
 """
 

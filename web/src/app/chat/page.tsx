@@ -7,7 +7,7 @@ import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, type PlantSummary } from "@/lib/api-client";
-import { getAccessToken, isNativePlatform } from "@/lib/supabase/client";
+import { getAccessToken, isNativePlatform } from "@/lib/auth-client";
 import { useAuth } from "@/lib/useAuth";
 import { cn } from "@/lib/utils";
 
@@ -60,7 +60,7 @@ export default function ChatPage() {
       let url = "/api/chat";
       if (isNativePlatform()) {
         url = `${process.env.NEXT_PUBLIC_API_ORIGIN}/api/chat`;
-        const token = await getAccessToken();
+        const token = getAccessToken();
         if (token) headers.authorization = `Bearer ${token}`;
       }
 

@@ -5,8 +5,8 @@ import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { isNativePlatform } from "@/lib/supabase/client";
-import { useAuth } from "@/lib/useAuth";
+import { isNativePlatform } from "@/lib/auth-client";
+import { SOCIAL_PROVIDERS, useAuth } from "@/lib/useAuth";
 
 function GoogleLogo() {
   return (
@@ -60,6 +60,9 @@ function LoginForm() {
   const [native, setNative] = useState(false);
   useEffect(() => setNative(isNativePlatform()), []);
 
+  const google = !native && SOCIAL_PROVIDERS.includes("google");
+  const apple = !native && SOCIAL_PROVIDERS.includes("apple");
+
   useEffect(() => {
     const e = params.get("error");
     if (e) setError(ERRORS[e] ?? "Sign-in failed. Please try again.");
@@ -103,24 +106,28 @@ function LoginForm() {
           </p>
         </div>
 
-        {!native && (
+        {(google || apple) && (
           <div className="rise-in flex flex-col items-center gap-3" style={{ animationDelay: "60ms" }}>
-            <Button variant="outline" size="lg" className="w-full bg-card text-base" onClick={signInWithGoogle}>
-              <GoogleLogo />
-              Sign in with Google
-            </Button>
-            <Button
-              size="lg"
-              className="w-full bg-black text-base text-white hover:bg-neutral-800 active:bg-neutral-900"
-              onClick={signInWithApple}
-            >
-              <AppleLogo />
-              Sign in with Apple
-            </Button>
+            {google && (
+              <Button variant="outline" size="lg" className="w-full bg-card text-base" onClick={signInWithGoogle}>
+                <GoogleLogo />
+                Sign in with Google
+              </Button>
+            )}
+            {apple && (
+              <Button
+                size="lg"
+                className="w-full bg-black text-base text-white hover:bg-neutral-800 active:bg-neutral-900"
+                onClick={signInWithApple}
+              >
+                <AppleLogo />
+                Sign in with Apple
+              </Button>
+            )}
           </div>
         )}
 
-        {!native && (
+        {(google || apple) && (
           <div className="my-6 flex items-center gap-3" aria-hidden="true">
             <span className="bg-border h-px flex-1" />
             <span className="text-muted-foreground text-xs">or</span>

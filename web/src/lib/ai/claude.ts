@@ -39,10 +39,17 @@ export async function systemPrompt(): Promise<string> {
 /** Atomically reserve one call. False means the user is over their daily cap. */
 export async function reserveCall(userId: string, route: keyof typeof DAILY_LIMITS | string): Promise<boolean> {
   const limit = DAILY_LIMITS[route] ?? 10;
-  const rows = await prisma.$queryRaw<{ reserve_llm_call: boolean }[]>`
-    select private.reserve_llm_call(${userId}::uuid, ${route}::text, ${limit}::int)
+  // One statement, so simultaneous requests can't both take the last call.
+  // No row comes back once the limit is reached.
+  const rows = await prisma.$queryRaw<{ calls: number }[]>`
+    insert into llm_usage (user_id, route, calls)
+    values (${userId}::uuid, ${route}, 1)
+    on conflict (user_id, day, route) do update
+      set calls = llm_usage.calls + 1
+      where llm_usage.calls < ${limit}::int
+    returning calls
   `;
-  return rows[0]?.reserve_llm_call === true;
+  return rows.length === 1;
 }
 
 export async function recordTokens(
@@ -51,13 +58,14 @@ export async function recordTokens(
   usage: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null },
 ): Promise<void> {
   await prisma.$executeRaw`
-    select private.record_llm_tokens(
-      ${userId}::uuid, ${route}::text,
-      ${BigInt(usage.input_tokens ?? 0)}::bigint,
-      ${BigInt(usage.output_tokens ?? 0)}::bigint,
-      ${BigInt(usage.cache_read_input_tokens ?? 0)}::bigint,
-      ${BigInt(usage.cache_creation_input_tokens ?? 0)}::bigint
-    )
+    update llm_usage
+       set input_tokens       = input_tokens + ${BigInt(usage.input_tokens ?? 0)}::bigint,
+           output_tokens      = output_tokens + ${BigInt(usage.output_tokens ?? 0)}::bigint,
+           cache_read_tokens  = cache_read_tokens + ${BigInt(usage.cache_read_input_tokens ?? 0)}::bigint,
+           cache_write_tokens = cache_write_tokens + ${BigInt(usage.cache_creation_input_tokens ?? 0)}::bigint
+     where user_id = ${userId}::uuid
+       and day = (now() at time zone 'utc')::date
+       and route = ${route}
   `;
 }
 

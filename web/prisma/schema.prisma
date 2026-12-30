@@ -1,12 +1,6 @@
-// Mirrors the Supabase schema. Regenerate with `npm run db:pull`.
-//
-// NOTE: `public.readings` is deliberately NOT modelled here. It is a
-// RANGE-partitioned table, and a partitioned table's primary key must contain
-// the partition key -- so it has no usable unique identifier and Prisma cannot
-// represent it. All reads of raw readings go through prisma.$queryRaw in
-// src/lib/readings.ts. Writes never happen from the app at all: only the
-// ingest Edge Function (service role) can insert, because no client-role
-// INSERT policy exists.
+// The database lives on Neon. `prisma/migrations` is the source of truth; its
+// SQL also holds what Prisma can't describe: check constraints, the
+// readings_live view, the triggers, and the `private` schema.
 
 generator client {
   provider = "prisma-client-js"
@@ -19,9 +13,89 @@ datasource db {
   provider = "postgresql"
 }
 
-/// One row per auth user, created automatically by an on_auth_user_created
-/// trigger. `role` is NOT self-assignable: the table-level UPDATE grant is
-/// revoked and only display_name/avatar_url are re-granted to authenticated.
+// ---- Sign-in (Better Auth) ----
+
+model User {
+  id            String   @id @default(uuid()) @db.Uuid
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false) @map("email_verified")
+  image         String?
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  sessions Session[]
+  accounts Account[]
+  profile  Profile?
+  plants   Plant[]
+  devices  Device[]
+  llmUsage LlmUsage[]
+
+  @@map("users")
+}
+
+model Session {
+  id        String   @id @default(uuid()) @db.Uuid
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  token     String   @unique
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Account {
+  id                    String    @id @default(uuid()) @db.Uuid
+  accountId             String    @map("account_id")
+  providerId            String    @map("provider_id")
+  userId                String    @map("user_id") @db.Uuid
+  accessToken           String?   @map("access_token")
+  refreshToken          String?   @map("refresh_token")
+  idToken               String?   @map("id_token")
+  accessTokenExpiresAt  DateTime? @map("access_token_expires_at") @db.Timestamptz(6)
+  refreshTokenExpiresAt DateTime? @map("refresh_token_expires_at") @db.Timestamptz(6)
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Verification {
+  id         String   @id @default(uuid()) @db.Uuid
+  identifier String
+  value      String
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([identifier])
+  @@map("verifications")
+}
+
+model RateLimit {
+  id          String @id @default(uuid()) @db.Uuid
+  key         String @unique
+  count       Int
+  lastRequest BigInt @map("last_request")
+
+  @@map("rate_limits")
+}
+
+// ---- Bonsai ----
+
+/// One row per user, created by the users_sync_profile trigger. An address in
+/// private.bootstrap_admin_emails becomes admin once it is confirmed.
 model Profile {
   id          String   @id @db.Uuid
   email       String?
@@ -30,6 +104,8 @@ model Profile {
   role        String   @default("user")
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [id], references: [id], onDelete: Cascade)
 
   @@map("profiles")
 }
@@ -46,7 +122,9 @@ model Plant {
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt  DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
 
+  owner          User            @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   devices        Device[]
+  readings       Reading[]
   wateringEvents WateringEvent[]
   journal        JournalEntry[]
   photos         Photo[]
@@ -66,7 +144,7 @@ model Device {
   name            String?
   /// sha256 of the plaintext token. The plaintext is shown once at
   /// provisioning and never stored. Never select this into a client response.
-  tokenHash       String    @map("token_hash")
+  tokenHash       String    @unique @map("token_hash")
   lastSeq         BigInt    @default(0) @map("last_seq")
   firmwareVersion String?   @map("firmware_version")
   lastSeenAt      DateTime? @map("last_seen_at") @db.Timestamptz(6)
@@ -75,11 +153,41 @@ model Device {
   calibrationWet  Int?      @map("calibration_wet")
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  plant Plant? @relation(fields: [plantId], references: [id], onDelete: SetNull)
+  owner          User            @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  plant          Plant?          @relation(fields: [plantId], references: [id], onDelete: SetNull)
+  readings       Reading[]
+  wateringEvents WateringEvent[]
 
   @@index([ownerId])
   @@index([plantId])
   @@map("devices")
+}
+
+/// Raw samples, kept three months. `source` has no default: every writer must
+/// say whether a reading is real, because mock readings once became
+/// indistinguishable from real ones.
+model Reading {
+  id       BigInt   @id @default(autoincrement())
+  plantId  String   @map("plant_id") @db.Uuid
+  deviceId String   @map("device_id") @db.Uuid
+  ts       DateTime @default(now()) @db.Timestamptz(6)
+  /// The device's own counter. Unique per device, so a retry can't double a row.
+  seq      BigInt?
+  moisture Float?   @db.Real
+  /// Always stored, so recalibration can be applied to old readings.
+  rawAdc   Int?     @map("raw_adc")
+  tempC    Float?   @map("temp_c") @db.Real
+  humidity Float?   @db.Real
+  lux      Float?   @db.Real
+  weightG  Float?   @map("weight_g") @db.Real
+  source   String
+
+  plant  Plant  @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([deviceId, seq])
+  @@index([plantId, ts(sort: Desc)])
+  @@map("readings")
 }
 
 model ReadingHourly {
@@ -113,7 +221,8 @@ model WateringEvent {
   source          String
   notes           String?
 
-  plant Plant @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  plant  Plant   @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  device Device? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
 
   @@index([plantId, ts])
   @@map("watering_events")
@@ -194,4 +303,21 @@ model Alert {
 
   @@index([plantId, createdAt])
   @@map("alerts")
+}
+
+/// Each user's daily AI use. Checked before every call.
+model LlmUsage {
+  userId           String   @map("user_id") @db.Uuid
+  day              DateTime @default(dbgenerated("((now() AT TIME ZONE 'utc'::text))::date")) @db.Date
+  route            String
+  calls            Int      @default(0)
+  inputTokens      BigInt   @default(0) @map("input_tokens")
+  outputTokens     BigInt   @default(0) @map("output_tokens")
+  cacheReadTokens  BigInt   @default(0) @map("cache_read_tokens")
+  cacheWriteTokens BigInt   @default(0) @map("cache_write_tokens")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, day, route])
+  @@map("llm_usage")
 }
