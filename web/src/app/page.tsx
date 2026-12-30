@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, type PlantSummary } from "@/lib/api-client";
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { authClient } from "@/lib/auth-client";
 
 export default function Home() {
   const router = useRouter();
@@ -21,12 +21,9 @@ export default function Home() {
     let cancelled = false;
 
     (async () => {
-      const supabase = createSupabaseBrowserClient();
-      if (!supabase?.auth) return;
-
-      const { data } = await supabase.auth.getSession();
+      const { data: session } = await authClient.getSession();
       if (cancelled) return;
-      if (!data.session) {
+      if (!session) {
         router.replace("/login");
         return;
       }

@@ -6,10 +6,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * Prisma connects as the database owner, which BYPASSES RLS. Authorization
- * here is therefore not optional -- every query must filter on ownerId.
- * The RLS policies are the backstop for anything that reaches PostgREST,
- * not the control for this path.
+ * The database can't tell users apart: every request arrives as the app's own
+ * role. These routes are the only way in, so every query must filter on ownerId.
  */
 
 export async function GET(req: Request) {

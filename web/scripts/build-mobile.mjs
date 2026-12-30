@@ -32,11 +32,9 @@ function findDynamicDirs(dir, acc = []) {
 }
 
 /**
- * Every directory containing a route handler, wherever it lives.
- *
- * Stashing only src/app/api is not enough: src/app/auth/callback/route.ts is a
- * route handler too, and leaving it in place breaks the static export. Find
- * them by looking for route.ts rather than by path convention.
+ * Every directory containing a route handler, wherever it lives. One left
+ * outside src/app/api would break the static export too, so find them by
+ * looking for route.ts rather than by path convention.
  */
 function findRouteHandlerDirs(dir, acc = []) {
   for (const entry of readdirSync(dir)) {
@@ -115,7 +113,9 @@ try {
 
   console.log("Preparing static export…");
   stash(path.join(appDir, "api"));
-  // Route handlers outside src/app/api (e.g. auth/callback) must go too.
+  // The tests import those routes, and the build type-checks them too.
+  stash(path.join(root, "tests"));
+  // Route handlers outside src/app/api must go too.
   // Deduped and sorted deepest-first so nesting can't double-stash.
   const handlerDirs = [...new Set(findRouteHandlerDirs(appDir))]
     .filter((d) => !d.startsWith(path.join(appDir, "api")))

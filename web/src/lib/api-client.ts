@@ -1,4 +1,4 @@
-import { getAccessToken, isNativePlatform } from "@/lib/supabase/client";
+import { getAccessToken, isNativePlatform } from "@/lib/auth-client";
 
 /**
  * Single fetch path for both builds.
@@ -12,8 +12,8 @@ import { getAccessToken, isNativePlatform } from "@/lib/supabase/client";
  * loading skeletons with no error.
  *
  * ⚠️ Do NOT read the token from @capacitor/preferences (Keychain) here. A
- * stalled Keychain read on the hot path blocks every request. localStorage,
- * via the native Supabase client, is synchronous and safe.
+ * stalled Keychain read on the hot path blocks every request. localStorage is
+ * synchronous and safe.
  */
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
@@ -24,7 +24,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     const origin = process.env.NEXT_PUBLIC_API_ORIGIN;
     if (!origin) throw new Error("NEXT_PUBLIC_API_ORIGIN is required for the native build");
     url = `${origin}${path}`;
-    const token = await getAccessToken();
+    const token = getAccessToken();
     if (token) headers.set("authorization", `Bearer ${token}`);
   }
 

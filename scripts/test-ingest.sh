@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Integration tests for the /ingest Edge Function.
+# Integration tests for the web app's /api/ingest route.
 #
-# Requires a provisioned test device. Create one with:
-#   select * from private.provision_device('<owner_uuid>', '<plant_uuid>', 'test-node');
-# then:
+# Requires a provisioned test device. Create one while signed in to the app:
+#   POST /api/devices {"plantId": "<plant id>", "name": "test-node"}
+# It returns the token once. Then:
 #   BONSAI_DEVICE_TOKEN=<token> ./scripts/test-ingest.sh
 #
 # Every check asserts, so a non-zero exit means something regressed.
 
 set -uo pipefail
 
-URL="${BONSAI_INGEST_URL:-https://bepkkirkhmfbkztkzuss.supabase.co/functions/v1/ingest}"
+URL="${BONSAI_INGEST_URL:-http://localhost:3000/api/ingest}"
 TOK="${BONSAI_DEVICE_TOKEN:?set BONSAI_DEVICE_TOKEN to a provisioned device token}"
 
 pass=0; fail=0
@@ -39,7 +39,7 @@ check "partial overlap"       2 "$(post "{\"readings\":[{\"seq\":$((BASE+3)),\"m
 
 echo "injection resistance"
 # A device claiming source=manual and someone else's plant_id must be ignored.
-# Verify in SQL afterwards that this row landed as source='device' on its own plant.
+# web/tests/app.integration.test.ts checks how the row is stored.
 check "spoofed source/plant accepted but neutralised" 1 \
   "$(post "{\"readings\":[{\"seq\":$((BASE+6)),\"moisture\":12.3,\"source\":\"manual\",\"plant_id\":\"99999999-9999-9999-9999-999999999999\"}]}" | field accepted)"
 

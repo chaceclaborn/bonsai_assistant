@@ -139,7 +139,7 @@ cp .env.local.example .env.local      # edit if Pi isn't on localhost
 yarn dev             # starts web/ (Next.js) and opens the browser
 ```
 
-That's the whole stack now. There is no local API process to run alongside it — Supabase is the backend, so `concurrently` is gone. `web/scripts/dev.mjs` preflights `.env.local` first and tells you plainly which features will fail if a key is missing, rather than letting a missing `DATABASE_URL` surface as a 500 at request time.
+That's the whole stack now. There is no local API process to run alongside it — the Next.js app is its own backend and keeps its data on Neon, so `concurrently` is gone. `web/scripts/dev.mjs` preflights `.env.local` first and tells you plainly which features will fail if a key is missing, rather than letting a missing `DATABASE_URL` surface as a 500 at request time.
 
 **Subcommands:**
 - `yarn dev:no-open` — same, without opening a browser
@@ -149,8 +149,16 @@ That's the whole stack now. There is no local API process to run alongside it �
 - `yarn audit:static` — CI check that nothing server-only leaked into the mobile bundle
 
 **Required in `web/.env.local`** (copy from `web/.env.example`):
-`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` to boot;
-`DATABASE_URL` / `DIRECT_URL` to read any data; `ANTHROPIC_API_KEY` for chat and diagnosis.
+`BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` to boot; `DATABASE_URL` for sign-in and any data;
+`ANTHROPIC_API_KEY` for chat and diagnosis. Migrations also need `DIRECT_URL`, the owner's address.
+
+**Database (`web/`)**
+- Neon, project `claude-mini-projects-db`, database `bonsai`. The app connects as `bonsai_app`, which can't change tables.
+- The database can't tell users apart, so every query in a route handler must filter on `ownerId`.
+- Sign-in is Better Auth, with its users in the same database. Sensor nodes upload to `/api/ingest` with their own token.
+- Neon sleeps when idle and runs no scheduled jobs then, so `/api/ingest` keeps the hourly averages and the three-month limit itself.
+- Change tables with a new folder in `prisma/migrations`, then `npx prisma migrate deploy`.
+- `tests/app.integration.test.ts` needs a throwaway Postgres in `TEST_DATABASE_URL`, and is skipped without one.
 
 **The pre-pivot stack** (Tkinter + FastAPI + `dashboard/`) still runs, for reference until the port is fully trusted:
 ```bash

@@ -13,7 +13,7 @@ export async function GET(req: Request) {
     select: { id: true, email: true, displayName: true, role: true },
   });
 
-  // The profile is created by the on_auth_user_created trigger, so a miss here
+  // The profile is created by the users_sync_profile trigger, so a miss here
   // means the trigger didn't fire — surface it rather than inventing a row.
   if (!profile) {
     return Response.json({ error: "profile_missing" }, { status: 404 });

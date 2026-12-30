@@ -62,7 +62,7 @@ const isClientEntry = (f) => {
   return /^\s*["']use client["']/.test(src) || /[\\/](page|layout|template|error|loading)\.tsx?$/.test(f);
 };
 
-const SERVER_ONLY = /from\s+["'](next\/headers|@\/lib\/supabase\/server)["']/;
+const SERVER_ONLY = /from\s+["'](next\/headers|@\/lib\/auth|@\/lib\/db)["']/;
 
 // Walk out from every client entrypoint; report the path that reaches a
 // server-only module, so the fix is obvious.
@@ -78,7 +78,7 @@ for (const entry of files.filter(isClientEntry)) {
       warn(
         `server-only module reachable from the client bundle:\n      ${trail
           .map((f) => path.relative(root, f))
-          .join("\n        → ")}\n      cookies()/next/headers are unsupported under output:'export'.`,
+          .join("\n        → ")}\n      Sign-in, the database and next/headers are unavailable under output:'export'.`,
       );
       break;
     }

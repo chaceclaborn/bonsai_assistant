@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { getUser, unauthorized } from "@/lib/auth";
 
@@ -45,16 +46,16 @@ export async function POST(req: Request) {
 
   const name = typeof body?.name === "string" ? body.name.slice(0, 60) : null;
 
-  const rows = await prisma.$queryRaw<{ device_id: string; token: string }[]>`
-    select * from private.provision_device(${user.id}::uuid, ${plantId}::uuid, ${name}::text)
-  `;
-  const row = rows[0];
-  if (!row) return Response.json({ error: "provision_failed" }, { status: 500 });
+  const token = randomBytes(32).toString("hex");
+  const device = await prisma.device.create({
+    data: { ownerId: user.id, plantId, name, tokenHash: createHash("sha256").update(token).digest("hex") },
+    select: { id: true },
+  });
 
   return Response.json(
     {
-      deviceId: row.device_id,
-      token: row.token,
+      deviceId: device.id,
+      token,
       note: "Store this token in the device now. It is not recoverable -- only rotatable.",
     },
     { status: 201 },

@@ -2,7 +2,7 @@
   "name": "bonsai-assistant",
   "version": "3.0.0",
   "private": true,
-  "description": "Root launcher for Bonsai. `yarn dev` starts the Next.js app in web/, which talks to Supabase. The pre-pivot Tkinter/FastAPI/dashboard stack is still runnable via the dev:legacy scripts.",
+  "description": "Root launcher for Bonsai. `yarn dev` starts the Next.js app in web/, which keeps its data on Neon. The pre-pivot Tkinter/FastAPI/dashboard stack is still runnable via the dev:legacy scripts.",
   "scripts": {
     "dev": "npm --prefix web run dev",
     "dev:no-open": "npm --prefix web run dev:no-open",
