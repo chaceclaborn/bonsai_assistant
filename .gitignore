@@ -42,7 +42,7 @@ logs/
 
 # Test files
 test_*.py
-!tests/test_*.py
+!**/tests/test_*.py
 quick_*.py
 calibrate_*.py
 verify_*.py
