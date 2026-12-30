@@ -17,8 +17,8 @@ build/
 # Virtual Environment
 bin/
 include/
-lib/
-lib64/
+/lib/
+/lib64/
 share/
 pyvenv.cfg
 
@@ -42,6 +42,7 @@ logs/
 
 # Test files
 test_*.py
+!tests/test_*.py
 quick_*.py
 calibrate_*.py
 verify_*.py
