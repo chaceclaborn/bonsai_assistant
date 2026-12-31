@@ -1,4 +1,5 @@
 import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { bearer } from "better-auth/plugins";
 import { prisma } from "@/lib/db";
@@ -6,12 +7,22 @@ import { prisma } from "@/lib/db";
 /** The iPhone app's webview origin. Everything else must match BETTER_AUTH_URL. */
 const NATIVE_ORIGIN = "capacitor://localhost";
 
-const isProduction = process.env.NODE_ENV === "production";
+const isProduction = () => process.env.NODE_ENV === "production";
+
+/**
+ * Who may create an account. Every account can spend the owner's AI credit, so
+ * in production nobody can until addresses are listed.
+ */
+function maySignUp(email: string): boolean {
+  const listed = (process.env.SIGNUP_EMAILS ?? "").toLowerCase().split(",").map((e) => e.trim()).filter(Boolean);
+  if (listed.length === 0) return !isProduction();
+  return listed.includes(email.toLowerCase());
+}
 
 async function sendVerificationEmail({ user, url }: { user: { email: string }; url: string }) {
   if (!process.env.RESEND_API_KEY) {
     // Sign-up is closed in production without a mail key, so this is dev only.
-    if (!isProduction) console.log(`\n  Confirm ${user.email}: ${url}\n`);
+    if (!isProduction()) console.log(`\n  Confirm ${user.email}: ${url}\n`);
     return;
   }
   const res = await fetch("https://api.resend.com/emails", {
@@ -38,7 +49,7 @@ function createAuth() {
       requireEmailVerification: true,
       // Unconfirmed accounts could spend the AI budget, so without a way to
       // send confirmations nobody can sign up.
-      disableSignUp: isProduction && !RESEND_API_KEY,
+      disableSignUp: isProduction() && !RESEND_API_KEY,
     },
     emailVerification: {
       sendOnSignUp: true,
@@ -57,8 +68,18 @@ function createAuth() {
     // Linking by email would let someone pre-register another person's address
     // with a password and keep access after the owner signs in with Google.
     account: { accountLinking: { enabled: false } },
+    // Here rather than on the sign-up form, so it covers Google and Apple too.
+    databaseHooks: {
+      user: {
+        create: {
+          before: async (user) => {
+            if (!maySignUp(user.email)) throw new APIError("FORBIDDEN", { message: "Sign-up is by invitation only." });
+          },
+        },
+      },
+    },
     // Serverless instances don't share memory, so the counters live in Postgres.
-    rateLimit: { enabled: isProduction, storage: "database" },
+    rateLimit: { enabled: isProduction(), storage: "database" },
     advanced: {
       database: { generateId: "uuid" },
       // On by default, except when the tests run.

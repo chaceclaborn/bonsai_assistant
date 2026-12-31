@@ -150,6 +150,28 @@ describe.skipIf(!url)("Bonsai server", () => {
     expect(res.status).toBe(403);
   });
 
+  it("lets only listed addresses create an account", async () => {
+    const guest = `guest-${run}@example.com`;
+    const signUp = (email: string) => authPost("/sign-up/email", { email, password: PASSWORD, name: "Test" });
+    const accounts = () => db.prisma.user.count({ where: { email: guest } });
+    try {
+      // The reply looks the same as a success, so nobody can probe for who is listed.
+      vi.stubEnv("NODE_ENV", "production");
+      await signUp(guest);
+      expect(await accounts()).toBe(0);
+      vi.stubEnv("NODE_ENV", "test");
+      vi.stubEnv("SIGNUP_EMAILS", "someone@example.com");
+      await signUp(guest);
+      expect(await accounts()).toBe(0);
+      vi.stubEnv("SIGNUP_EMAILS", `someone@example.com, ${guest.toUpperCase()}`);
+      expect((await signUp(guest)).status).toBe(200);
+      expect(await accounts()).toBe(1);
+    } finally {
+      vi.unstubAllEnvs();
+      await db.prisma.user.deleteMany({ where: { email: guest } });
+    }
+  });
+
   it("gives admin to a listed address only once it is confirmed", async () => {
     const email = `admin-${run}@example.com`;
     await db.prisma.$executeRaw`insert into private.bootstrap_admin_emails values (${email.toUpperCase()})`;
