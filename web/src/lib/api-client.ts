@@ -32,12 +32,16 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
 
   if (!res.ok) {
     let detail = res.statusText;
+    let message: string | null = null;
     try {
-      detail = (await res.json())?.error ?? detail;
+      const body = await res.json();
+      // `detail` is written for people; `error` is only a code.
+      if (body?.detail) message = body.detail;
+      detail = body?.error ?? detail;
     } catch {
       /* non-JSON error body */
     }
-    throw new Error(`${res.status} ${detail}`);
+    throw new Error(message ?? `${res.status} ${detail}`);
   }
   return res.json() as Promise<T>;
 }
@@ -57,6 +61,17 @@ export type PlantSummary = {
   };
 };
 
+export type Watering = {
+  id: string;
+  ts: string;
+  volumeMl: number | null;
+  durationSeconds: number;
+  source: "device" | "manual";
+  notes: string | null;
+};
+
+export type Photo = { id: string; takenAt: string };
+
 export const api = {
   listPlants: () => apiFetch<{ plants: PlantSummary[] }>("/api/plants"),
   createPlant: (body: { name: string; species?: string; substrate?: string }) =>
@@ -69,6 +84,16 @@ export const api = {
     apiFetch<{ resolution: "raw" | "hourly"; points: { t: string; moisture: number | null }[] }>(
       `/api/plants/${id}/readings?hours=${hours}`,
     ),
+  listWaterings: (id: string) => apiFetch<{ waterings: Watering[] }>(`/api/plants/${id}/waterings`),
+  logWatering: (id: string, body: { ts?: string; volumeMl?: number; notes?: string }) =>
+    apiFetch<{ watering: Watering }>(`/api/plants/${id}/waterings`, { method: "POST", body: JSON.stringify(body) }),
+  deleteWatering: (id: string, wateringId: string) =>
+    apiFetch<{ ok: true }>(`/api/plants/${id}/waterings/${wateringId}`, { method: "DELETE" }),
+  listPhotos: (id: string) => apiFetch<{ photos: Photo[] }>(`/api/plants/${id}/photos`),
+  uploadPhoto: (id: string, body: { imageBase64: string; takenAt: string }) =>
+    apiFetch<{ photo: Photo }>(`/api/plants/${id}/photos`, { method: "POST", body: JSON.stringify(body) }),
+  deletePhoto: (id: string, photoId: string) =>
+    apiFetch<{ ok: true }>(`/api/plants/${id}/photos/${photoId}`, { method: "DELETE" }),
   provisionDevice: (body: { plantId?: string; name?: string }) =>
     apiFetch<{ deviceId: string; token: string }>("/api/devices", {
       method: "POST",

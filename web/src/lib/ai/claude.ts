@@ -90,7 +90,7 @@ export async function plantContext(plantId: string): Promise<string> {
       where: { plantId },
       orderBy: { ts: "desc" },
       take: 5,
-      select: { ts: true, triggerType: true, durationSeconds: true, triggerMoisture: true },
+      select: { ts: true, triggerType: true, durationSeconds: true, volumeMl: true, source: true },
     }),
     prisma.readingHourly.findMany({
       where: { plantId, hour: { gt: new Date(Date.now() - 14 * 24 * 3600 * 1000) } },
@@ -111,7 +111,11 @@ export async function plantContext(plantId: string): Promise<string> {
   const waterings =
     recentWaterings.length > 0
       ? recentWaterings
-          .map((w) => `  - ${Math.round((Date.now() - w.ts.getTime()) / 3600000)}h ago: ${w.triggerType}, ${w.durationSeconds}s`)
+          .map((w) => {
+            const how = w.source === "manual" ? "by hand" : `${w.triggerType}, pump ran ${w.durationSeconds}s`;
+            const amount = w.volumeMl === null ? "" : `, ${w.volumeMl} ml`;
+            return `  - ${Math.round((Date.now() - w.ts.getTime()) / 3600000)}h ago: ${how}${amount}`;
+          })
           .join("\n")
       : "  - none recorded";
 

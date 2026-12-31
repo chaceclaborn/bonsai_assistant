@@ -6,6 +6,9 @@ out/
 next-env.d.ts
 *.tsbuildinfo
 
+# photos uploaded in development
+.photos/
+
 # generated Prisma client
 src/lib/generated/
 
