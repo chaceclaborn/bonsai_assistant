@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { getUser, notFound, unauthorized } from "@/lib/auth";
+import { removePhotoFiles } from "@/lib/photo-store";
 import { getLatestReading } from "@/lib/readings";
 import { badPercent, isUuid, percent } from "@/lib/validate";
 
@@ -87,9 +88,16 @@ export async function DELETE(req: Request, { params }: Ctx) {
   const { id } = await params;
   if (!isUuid(id)) return notFound();
 
+  // Read first: deleting the plant deletes its photo rows, and the file keys with them.
+  const photos = await prisma.photo.findMany({
+    where: { plantId: id, plant: { ownerId: user.id } },
+    select: { storagePath: true },
+  });
+
   // deleteMany scoped by owner: a non-owner gets count 0, never a deletion.
   const { count } = await prisma.plant.deleteMany({ where: { id, ownerId: user.id } });
   if (count === 0) return notFound();
+  await removePhotoFiles(photos.map((p) => p.storagePath));
 
   return Response.json({ ok: true });
 }

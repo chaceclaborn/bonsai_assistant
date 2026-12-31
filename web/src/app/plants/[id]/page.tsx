@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { AlertTriangle, ChevronLeft, Cpu, KeyRound } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { PhotoTimeline } from "@/components/PhotoTimeline";
+import { WateringLog } from "@/components/WateringLog";
 import { FreshnessBadge, MoistureBar, MoistureValue, relativeAge } from "@/components/Freshness";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -72,7 +74,7 @@ export default function PlantPage() {
     };
   }, [id, hours]);
 
-  useEffect(() => {
+  const loadForecast = useCallback(() => {
     apiFetch<{ forecast: Forecast; anomalies: Anomaly[] }>(`/api/plants/${id}/forecast`)
       .then((r) => {
         setForecast(r.forecast);
@@ -80,6 +82,8 @@ export default function PlantPage() {
       })
       .catch(() => {});
   }, [id]);
+
+  useEffect(loadForecast, [loadForecast]);
 
   async function provision() {
     setError(null);
@@ -167,6 +171,10 @@ export default function PlantPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* A watering starts a new drying curve, so the forecast changes with it. */}
+      <WateringLog plantId={id} onChange={loadForecast} />
+      <PhotoTimeline plantId={id} />
 
       <Card className="rise-in mb-3 py-5" style={{ animationDelay: "60ms" }}>
         <CardContent>

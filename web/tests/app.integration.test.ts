@@ -8,6 +8,8 @@
  *
  * Skipped without TEST_DATABASE_URL. Never point it at the live database.
  */
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -28,10 +30,19 @@ describe.skipIf(!url)("Bonsai server", () => {
   let device: typeof import("@/app/api/devices/[id]/route");
   let diagnose: typeof import("@/app/api/plants/[id]/diagnose/route");
   let chat: typeof import("@/app/api/chat/route");
+  let waterings: typeof import("@/app/api/plants/[id]/waterings/route");
+  let watering: typeof import("@/app/api/plants/[id]/waterings/[wateringId]/route");
+  let photos: typeof import("@/app/api/plants/[id]/photos/route");
+  let photo: typeof import("@/app/api/plants/[id]/photos/[photoId]/route");
   let ingest: typeof import("@/app/api/ingest/route");
   let me: typeof import("@/app/api/me/route");
   let claude: typeof import("@/lib/ai/claude");
   let links: string[];
+
+  // Stands in for the S3 store: keeps what it is sent, by path.
+  const files = new Map<string, Buffer>();
+  let storeDown = false;
+  let store: Server;
 
   const request = (path: string, token: string | null, body?: unknown, method = body === undefined ? "GET" : "POST") =>
     new Request(ORIGIN + path, {
@@ -57,6 +68,21 @@ describe.skipIf(!url)("Bonsai server", () => {
     process.env.BETTER_AUTH_SECRET = "test-secret-that-is-long-enough-1234";
     process.env.BETTER_AUTH_URL = ORIGIN;
     delete process.env.RESEND_API_KEY;
+
+    store = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const c of req) chunks.push(c as Buffer);
+      if (storeDown || !req.headers.authorization?.startsWith("AWS4-HMAC-SHA256 ")) return res.writeHead(500).end();
+      if (req.method === "PUT") files.set(req.url!, Buffer.concat(chunks));
+      if (req.method === "DELETE") files.delete(req.url!);
+      if (req.method === "GET" && !files.has(req.url!)) return res.writeHead(404).end();
+      res.writeHead(200).end(req.method === "GET" ? files.get(req.url!) : undefined);
+    });
+    await new Promise<void>((done) => store.listen(0, "127.0.0.1", done));
+    process.env.PHOTO_STORE_ENDPOINT = `http://127.0.0.1:${(store.address() as AddressInfo).port}`;
+    process.env.PHOTO_STORE_BUCKET = "photos";
+    process.env.PHOTO_STORE_ACCESS_KEY_ID = "test";
+    process.env.PHOTO_STORE_SECRET_ACCESS_KEY = "test";
     links = [];
     vi.spyOn(console, "log").mockImplementation((m: unknown) => {
       const link = String(m).match(/https?:\S+/)?.[0];
@@ -72,6 +98,10 @@ describe.skipIf(!url)("Bonsai server", () => {
     device = await import("@/app/api/devices/[id]/route");
     diagnose = await import("@/app/api/plants/[id]/diagnose/route");
     chat = await import("@/app/api/chat/route");
+    waterings = await import("@/app/api/plants/[id]/waterings/route");
+    watering = await import("@/app/api/plants/[id]/waterings/[wateringId]/route");
+    photos = await import("@/app/api/plants/[id]/photos/route");
+    photo = await import("@/app/api/plants/[id]/photos/[photoId]/route");
     ingest = await import("@/app/api/ingest/route");
     me = await import("@/app/api/me/route");
     claude = await import("@/lib/ai/claude");
@@ -80,6 +110,7 @@ describe.skipIf(!url)("Bonsai server", () => {
   afterAll(async () => {
     await db.prisma.user.deleteMany({ where: { email: { in: [alice.email, bob.email] } } });
     await db.prisma.$disconnect();
+    store.close();
   });
 
   it("needs a confirmed email before anyone can sign in", async () => {
@@ -266,6 +297,119 @@ describe.skipIf(!url)("Bonsai server", () => {
       expect((await chat.POST(request("/x", alice.token, { message: "a".repeat(8001) }))).status).toBe(413);
       const owner = (await db.prisma.user.findUnique({ where: { email: alice.email } }))!;
       expect(await db.prisma.llmUsage.count({ where: { userId: owner.id } })).toBe(0);
+    });
+  });
+
+  describe("waterings and photos", () => {
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 7)]);
+    const upload = { imageBase64: jpeg.toString("base64") };
+    let plantId = "";
+
+    const water = (body: unknown, who = alice) => waterings.POST(request("/x", who.token, body), params(plantId));
+    const waterList = async () => (await (await waterings.GET(request("/x", alice.token), params(plantId))).json()).waterings;
+    const add = (body: unknown, who = alice) => photos.POST(request("/x", who.token, body), params(plantId));
+    const photoList = async () => (await (await photos.GET(request("/x", alice.token), params(plantId))).json()).photos;
+    const on = <K extends string>(key: K, id: string) =>
+      ({ params: Promise.resolve({ id: plantId, [key]: id }) }) as { params: Promise<{ id: string } & Record<K, string>> };
+
+    beforeAll(async () => {
+      const created = await plants.POST(request("/x", alice.token, { name: "Maple" }));
+      plantId = (await created.json()).plant.id;
+    });
+
+    it("logs a watering by hand, and lets only its owner see or remove it", async () => {
+      expect((await water({})).status).toBe(201);
+      const ts = new Date(Date.now() - 864e5).toISOString();
+      expect((await water({ ts, volumeMl: 250, notes: " soaked " })).status).toBe(201);
+      const list = await waterList();
+      expect(list).toHaveLength(2);
+      expect(list[1]).toMatchObject({ ts, volumeMl: 250, notes: "soaked", source: "manual" });
+
+      expect((await water({}, bob)).status).toBe(404);
+      expect((await waterings.GET(request("/x", bob.token), params(plantId))).status).toBe(404);
+      const remove = (who: typeof alice) => watering.DELETE(request("/x", who.token, undefined, "DELETE"), on("wateringId", list[1].id));
+      expect((await remove(bob)).status).toBe(404);
+      expect((await remove(alice)).status).toBe(200);
+      expect(await waterList()).toHaveLength(1);
+    });
+
+    it("refuses impossible waterings, and won't remove the pump's own record", async () => {
+      const future = new Date(Date.now() + 864e5).toISOString();
+      for (const body of [{ ts: future }, { ts: "soon" }, { volumeMl: 0 }, { volumeMl: "lots" }]) {
+        expect((await water(body)).status).toBe(400);
+      }
+      const pump = await db.prisma.wateringEvent.create({
+        data: { plantId, triggerType: "manual", durationSeconds: 5, source: "device" },
+      });
+      const res = await watering.DELETE(request("/x", alice.token, undefined, "DELETE"), on("wateringId", pump.id));
+      expect(res.status).toBe(404);
+    });
+
+    it("tells Claude a hand watering was by hand", async () => {
+      await water({ volumeMl: 300 });
+      expect(await claude.plantContext(plantId)).toMatch(/by hand, 300 ml/);
+    });
+
+    it("stores a photo that only its owner can see or delete", async () => {
+      const created = await add(upload);
+      expect(created.status).toBe(201);
+      const { id } = (await created.json()).photo;
+      expect([...files.values()]).toEqual([jpeg]);
+
+      const view = (who: typeof alice) => photo.GET(request("/x", who.token), on("photoId", id));
+      const seen = await view(alice);
+      expect(seen.headers.get("content-type")).toBe("image/jpeg");
+      expect(Buffer.from(await seen.arrayBuffer())).toEqual(jpeg);
+
+      expect((await view(bob)).status).toBe(404);
+      expect((await add(upload, bob)).status).toBe(404);
+      expect((await photos.GET(request("/x", bob.token), params(plantId))).status).toBe(404);
+      const remove = (who: typeof alice) => photo.DELETE(request("/x", who.token, undefined, "DELETE"), on("photoId", id));
+      expect((await remove(bob)).status).toBe(404);
+      expect(files.size).toBe(1);
+      expect((await remove(alice)).status).toBe(200);
+      expect(files.size).toBe(0);
+      expect(await photoList()).toEqual([]);
+    });
+
+    it("refuses files that aren't photos, or are too big", async () => {
+      expect((await add({})).status).toBe(400);
+      expect((await add({ imageBase64: Buffer.from("<svg onload=alert(1)>").toString("base64") })).status).toBe(400);
+      expect((await add({ imageBase64: Buffer.concat([jpeg, Buffer.alloc(2_000_000)]).toString("base64") })).status).toBe(413);
+      expect(files.size).toBe(0);
+    });
+
+    it("keeps the list and the files in step when the store fails", async () => {
+      const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+      const { id } = (await (await add(upload)).json()).photo;
+      storeDown = true;
+      try {
+        expect((await add(upload)).status).toBe(502);
+        const res = await photo.DELETE(request("/x", alice.token, undefined, "DELETE"), on("photoId", id));
+        expect(res.status).toBe(502);
+      } finally {
+        storeDown = false;
+        quiet.mockRestore();
+      }
+      expect(await photoList()).toHaveLength(1);
+    });
+
+    it("refuses uploads in production when no store is set up", async () => {
+      vi.stubEnv("PHOTO_STORE_BUCKET", "");
+      vi.stubEnv("NODE_ENV", "production");
+      try {
+        expect((await add(upload)).status).toBe(503);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("deletes a plant's photo files with the plant", async () => {
+      expect(files.size).toBe(1);
+      expect((await plant.DELETE(request("/x", bob.token, undefined, "DELETE"), params(plantId))).status).toBe(404);
+      expect(files.size).toBe(1);
+      expect((await plant.DELETE(request("/x", alice.token, undefined, "DELETE"), params(plantId))).status).toBe(200);
+      expect(files.size).toBe(0);
     });
   });
 
