@@ -82,7 +82,7 @@ function LoginForm() {
       setError(msg);
       return;
     }
-    if (mode === "signup") setNotice("Check your email to confirm the account, then sign in.");
+    if (mode === "signup") setNotice("If your address is invited, a confirmation email is on its way.");
   }
 
   return (

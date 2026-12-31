@@ -155,7 +155,7 @@ That's the whole stack now. There is no local API process to run alongside it â€
 **Database (`web/`)**
 - Neon, project `claude-mini-projects-db`, database `bonsai`. The app connects as `bonsai_app`, which can't change tables.
 - The database can't tell users apart, so every query in a route handler must filter on `ownerId`.
-- Sign-in is Better Auth, with its users in the same database. Sensor nodes upload to `/api/ingest` with their own token.
+- Sign-in is Better Auth, with its users in the same database. Only addresses in `SIGNUP_EMAILS` can create an account; blank means nobody in production. Sensor nodes upload to `/api/ingest` with their own token.
 - Photo files live in an S3-compatible store set by `PHOTO_STORE_*`, never in the database. Without it, development uses `web/.photos` and production refuses uploads.
 - Neon sleeps when idle and runs no scheduled jobs then, so `/api/ingest` keeps the hourly averages and the three-month limit itself.
 - Change tables with a new folder in `prisma/migrations`, then `npx prisma migrate deploy`.
